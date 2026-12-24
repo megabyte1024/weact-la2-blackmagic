@@ -76,7 +76,7 @@ typedef struct io_level {
 	uint8_t blue;
 } io_level_s;
 
-/* The voltages and their colours are the ones used by the board's stock firmware */
+/* The voltages and their colors are the ones used by the board's stock firmware */
 static const io_level_s io_levels[] = {
 	{33U, 20U, 20U, 0U},
 	{25U, 24U, 10U, 0U},
@@ -185,7 +185,7 @@ static void led_send(const uint32_t grb)
 {
 	/*
 	 * 800kHz, with an active time of 0.4us for a 0 and 0.9us for a 1. The board inverts the signal on its way to the
-	 * LED, so this has to be active low and idle high, or else the LED never sees the pause it needs to take over a colour.
+	 * LED, so this has to be active low and idle high, or else the LED never sees the pause it needs to take over a color.
 	 */
 	for (uint32_t mask = 1U << 23U; mask; mask >>= 1U) {
 		const uint32_t active = (grb & mask) ? (CYCLES_PER_US * 9U) / 10U : (CYCLES_PER_US * 4U) / 10U;
@@ -204,13 +204,13 @@ static uint32_t rgb(const uint32_t red, const uint32_t green, const uint32_t blu
 	return (green << 16U) | (red << 8U) | blue;
 }
 
-static uint32_t led_colour(const uint32_t now, const bool switch_slot, const io_level_s *const level)
+static uint32_t led_color(const uint32_t now, const bool switch_slot, const io_level_s *const level)
 {
 	const uint32_t status = la2_shared->status;
 	/* KEY has been held for long enough: release it to change to the next application */
 	if (switch_slot)
 		return rgb(24U, 24U, 24U);
-	/* These two blink on top of whatever else is going on, using colours without red so as to not look like a voltage */
+	/* These two blink on top of whatever else is going on, using colors without red so as to not look like a voltage */
 	if (status & LA2_STATUS_UART)
 		return rgb(0U, 24U, 0U);
 	if ((status & LA2_STATUS_RUN) && (now & 256U))
@@ -310,7 +310,7 @@ int main(void)
 
 		if (now - led_time >= LED_REFRESH_MS) {
 			led_time = now;
-			led_send(led_colour(now, key_time >= KEY_HOLD_MS, &io_levels[level]));
+			led_send(led_color(now, key_time >= KEY_HOLD_MS, &io_levels[level]));
 		}
 	}
 }

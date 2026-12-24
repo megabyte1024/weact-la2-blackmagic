@@ -253,7 +253,7 @@ def wait_for_bootloader(ports, timeout):
             except usb.core.USBError as error:
                 # udev takes a moment to set up the access rights of a device that just appeared
                 if time.monotonic() > deadline:
-                    raise FlashError(f'Cannot access the bootloader, is there an udev rule for 1a86:fe17? {error}')
+                    raise FlashError(f'Cannot access the bootloader, is there a udev rule for 1a86:fe17? {error}')
         elif time.monotonic() > deadline:
             raise FlashError('The bootloader did not show up')
         time.sleep(0.1)

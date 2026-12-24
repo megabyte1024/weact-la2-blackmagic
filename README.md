@@ -24,7 +24,7 @@ for a target running from less than that, change it *before* connecting the targ
 
 ## Button and LED
 
-- Pressing KEY shortly steps through the IO voltages: 3.3V, 2.5V, 1.8V, 1.2V.
+- Pressing KEY briefly steps through the IO voltages: 3.3V, 2.5V, 1.8V, 1.2V.
 - Holding KEY for 2 seconds, until the LED turns white, and then releasing it changes to the next application.
 
 | LED                     | Meaning                                                       |
@@ -173,9 +173,9 @@ git -C blackmagic checkout <commit>
 Then check whether `meson.build` still lists the right source files, and whether there are new uses of `STM32F7` in the
 shared code. Build it, test it on the board, and commit the new state of the submodule.
 
-## Licence
+## License
 
 GPL-3.0-or-later, see `COPYING`. Black Magic Debug is a separate project, parts of which are under the BSD-3-Clause or
-MIT licence, see `COPYING-BSD` and `COPYING-MIT` in the `blackmagic` folder. The bootloader protocol in `la2_flash.py`
+MIT license, see `COPYING-BSD` and `COPYING-MIT` in the `blackmagic` folder. The bootloader protocol in `la2_flash.py`
 comes from WeAct Studio's [upgrade tool](https://github.com/WeActStudio/CH32H417_LogicAnalyzer_Upgrade), which is
 GPL-3.0-or-later too.
