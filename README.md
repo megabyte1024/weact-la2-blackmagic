@@ -163,6 +163,7 @@ upstream sources, plus changes that are useful for all probes. These are not ups
 - Faults were not recognized on a Cortex-M0 or M0+.
 - The semihosting call `SYS_HEAPINFO` wrote its result to the wrong address.
 - Support for the Infineon XMC1000 series, including its Flash. It used to need a power cycle after a reset.
+- Support for the Flash of the Qorvo PAC55xx series.
 
 Don't put anything else in there. Everything for this board is in `la2`, and `meson.build` puts the two together. Some
 things in there are only needed to do without changes for this board in the submodule:
