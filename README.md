@@ -37,35 +37,69 @@ for a target running from less than that, change it *before* connecting the targ
 | Green                   | UART activity                                                 |
 | Bright red, blinking    | An error in Morse code, `monitor morse` displays it as text   |
 
-## Building
+## Prerequisites
 
-Black Magic Debug itself is a submodule. Get it along with this repository by cloning with `--recurse-submodules`, or
-afterwards with:
+Linux. Building needs:
+
+- Git, to fetch this repository and Black Magic Debug
+- Meson 0.63 or newer, and Ninja
+- The [xPack GNU RISC-V Embedded GCC](https://github.com/xpack-dev-tools/riscv-none-elf-gcc-xpack/releases), tested with
+  15.2.0. Unpack it in any folder, and add its `bin` folder to your `PATH`:
+
+  ```sh
+  export PATH="$PATH:/path/to/xpack-riscv-none-elf-gcc-15.2.0-1/bin"
+  ```
+
+Writing the firmware to the board needs Python 3 with pyusb and pyserial.
+
+On Debian-based distributions, this installs everything but the compiler:
 
 ```sh
-git submodule update --init
+sudo apt install git meson ninja-build python3-usb python3-serial
 ```
 
-This needs meson, ninja, and a bare metal RISC-V GCC with newlib, such as the
-[xPack one](https://github.com/xpack-dev-tools/riscv-none-elf-gcc-xpack), in the `PATH`. Version 15.2 is known to work.
+### Linux permissions
+
+Allow your user to access the board, for example with a file `/etc/udev/rules.d/60-weact-la2.rules`:
+
+```
+# Bootloader
+SUBSYSTEM=="usb", ATTR{idVendor}=="1a86", ATTR{idProduct}=="fe17", TAG+="uaccess"
+# WeAct's logic analyzer
+SUBSYSTEM=="usb", ATTR{idVendor}=="1a86", ATTR{idProduct}=="5537", TAG+="uaccess"
+# WeAct's USB to UART and CMSIS-DAP application, and their example
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="554[012]", TAG+="uaccess"
+# Black Magic Debug
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1d50", ATTRS{idProduct}=="6018", TAG+="uaccess"
+```
+
+Then run `sudo udevadm control --reload`, and plug the board in again.
+
+## How to compile
 
 ```sh
+git clone --recurse-submodules https://github.com/megabyte1024/weact-la2-blackmagic.git
+cd weact-la2-blackmagic
 meson setup build --cross-file cross-file/weact-la2.ini
 ninja -C build
 ```
 
+Black Magic Debug itself is a submodule. If you cloned without `--recurse-submodules`, get it with
+`git submodule update --init`.
+
 The board has three application slots, and an image only runs from the one it was linked for. So this makes one for each
 of them: `build/blackmagic_weact_la2_slot0.bin`, `..._slot1.bin`, and `..._slot2.bin`.
 
-## Flashing
+## Install
 
-This builds Black Magic Debug, and writes it to slot 1:
+Connect the board, and no other one of the same kind. This writes Black Magic Debug to slot 1, and starts it:
 
 ```sh
 la2/board/la2_flash.py
 ```
 
-Use `--slot` for another one. **This replaces the application in that slot:**
+It builds the image first if that isn't up to date. Use `--slot` for another slot. **This replaces the application in
+that slot:**
 
 | Slot        | Address      | What the board ships with there                |
 | ----------- | ------------ | ---------------------------------------------- |
@@ -73,24 +107,23 @@ Use `--slot` for another one. **This replaces the application in that slot:**
 | 1 (default) | `0x08052000` | WeAct's USB to UART and CMSIS-DAP application  |
 | 2           | `0x0809e000` | WeAct's example for writing own applications   |
 
-The script sets up the build directory if there is none yet, which is `build` unless `--build-dir` says otherwise. It
-needs Python with pyusb and pyserial, and write access to the bootloader's USB device (`1a86:fe17`). It starts the
-bootloader by itself from any of the applications: Black Magic Debug does that when its UART port gets set to 2048 baud,
-which is the same as what the vendor's applications do, or on a DFU detach request. The board then starts the slot which
-was written last. WeAct's upgrade tool can write the images too, to the address of their slot.
+The board then starts the slot which was written last. The script gets it from any of the applications to the bootloader
+by itself. Other devices with the same USB IDs don't matter, it tells them apart by their names. WeAct's
+[upgrade tool](https://github.com/WeActStudio/CH32H417_LogicAnalyzer_Upgrade/releases) can write the images too, to the
+address of their slot.
 
-Connect only one of these boards while doing this. Other devices with the same USB IDs don't matter, the script tells
-them apart by their names.
+### Back to WeAct's firmware
 
-To write an existing image instead of building one, give its file name. If that has the number of another slot than the
-chosen one in it, the script refuses to write it. WeAct's images are in the `Firmware` folder of
-[their repository](https://github.com/WeActStudio/WeActStudio.LogicAnalyzerV2), to restore a slot with:
+To write an existing image instead of building one, give its file name. WeAct's images are in the `Firmware` folder of
+[their repository](https://github.com/WeActStudio/WeActStudio.LogicAnalyzerV2). For the logic analyzer in slot 0:
 
 ```sh
 la2/board/la2_flash.py --slot 0 SLOT0_CH32H417_Logic_Analyzer_APP_v0.2.bin
 ```
 
-## Recovery
+If the file name has the number of another slot than the chosen one in it, the script refuses to write the image.
+
+### Recovery
 
 If the firmware doesn't start up, or stops responding for 3 seconds, the board returns to the bootloader by itself.
 It can also be started by hand: hold KEY while plugging the board in, release it once the LED lights up, and don't press
@@ -112,6 +145,9 @@ both into one.
 Black Magic Debug uses libopencm3 for its other probes, which has no support for this chip. `la2/ch32h4` has its own USB
 code instead: `usbhs.c` drives the controller and `usbd.c` handles the control requests. The headers in
 `la2/ch32h4/libopencm3` give the code shared by all probes the names that it expects from libopencm3.
+
+Black Magic Debug restarts to the bootloader when its UART port gets set to 2048 baud, which is the same as what the
+vendor's applications do, or on a DFU detach request.
 
 When working on the USB code, configure with `-Dweact_la2_v3f_args=-DLA2_USB_TIMEOUT_MS=12000`. That makes the board
 return to the bootloader when no host has configured it after 12 seconds.
@@ -136,3 +172,10 @@ git -C blackmagic checkout <commit>
 
 Then check whether `meson.build` still lists the right source files, and whether there are new uses of `STM32F7` in the
 shared code. Build it, test it on the board, and commit the new state of the submodule.
+
+## Licence
+
+GPL-3.0-or-later, see `COPYING`. Black Magic Debug is a separate project, parts of which are under the BSD-3-Clause or
+MIT licence, see `COPYING-BSD` and `COPYING-MIT` in the `blackmagic` folder. The bootloader protocol in `la2_flash.py`
+comes from WeAct Studio's [upgrade tool](https://github.com/WeActStudio/CH32H417_LogicAnalyzer_Upgrade), which is
+GPL-3.0-or-later too.
