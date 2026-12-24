@@ -14,14 +14,19 @@ UART and CMSIS-DAP application. Writing to a slot replaces what is in there. WeA
 the Firmware folder of https://github.com/WeActStudio/WeActStudio.LogicAnalyzerV2.
 
 An image only runs from the slot it was linked for. The other two slots and the bootloader are left alone, and the
-bootloader starts the slot which was written last. Needs Linux and pyusb, as well as pyserial if the board is running
-something which shows up as a serial port. Building needs ninja and the RISC-V GCC in the PATH, and meson too if the
-build directory isn't set up yet. Only one board may be connected.
+bootloader starts the slot which was written last. Only one board may be connected.
+
+Needs Linux or Windows, and pyusb, as well as pyserial if the board is running something which shows up as a serial
+port. On Windows, pyusb needs the Python package libusb-package, or libusb-1.0.dll in the PATH. Logic analyzer firmware
+can have the WinUSB driver or the one of the chip vendor there. Building needs ninja and the RISC-V GCC in the PATH, and
+meson too if the build directory isn't set up yet.
 """
 
 import argparse
+import ctypes
 import errno
 import re
+import struct
 import subprocess
 import sys
 import time
@@ -125,6 +130,15 @@ class Board:
         except OSError:
             return ''
 
+    def send(self, endpoint, data):
+        """Send something to the firmware on the board."""
+        device = self.usb_device()
+        if device is None:
+            raise FlashError(f'The board at USB {self.path.name} is gone')
+        usb.util.claim_interface(device, 0)
+        device.write(endpoint, data, 1000)
+        usb.util.dispose_resources(device)
+
     def usb_device(self):
         return usb.core.find(bus=int(self.attribute('busnum') or 0), address=int(self.attribute('devnum') or 0))
 
@@ -137,7 +151,133 @@ class Board:
         raise FlashError(f'The board at USB {self.path.name} has no serial port')
 
 
+def libusb():
+    """Get the libusb for pyusb: the one it finds by itself, or else the one from the package libusb-package."""
+    import usb.backend.libusb1
+    backend = usb.backend.libusb1.get_backend()
+    if backend is None:
+        try:
+            import libusb_package
+        except ImportError:
+            raise FlashError('libusb was not found. Install the Python package libusb-package, or add the folder of '
+                             'libusb-1.0.dll to the PATH.')
+        backend = libusb_package.get_libusb1_backend()
+    return backend
+
+
+class WindowsBoard(Board):
+    """The same going by what Windows knows about it. That doesn't include the manufacturer."""
+
+    def __init__(self, instance_id, product, service):
+        self.path = Path(instance_id)
+        self.has_wch_driver = service.lower() in ('ch375', 'ch375_a64', 'ch375_m64')
+        self.serial_number = instance_id.rpartition('\\')[2]
+        ids = re.match(r'USB\\VID_([0-9A-F]{4})&PID_([0-9A-F]{4})\\', instance_id, re.IGNORECASE)
+        self.identity = (int(ids[1], 16), int(ids[2], 16), product) if ids else (0, 0, '')
+
+        def without_manufacturer(identity):
+            return identity[:2] + identity[3:]
+
+        self.is_bootloader = self.identity == without_manufacturer(BOOTLOADER)
+        self.is_logic_analyzer = self.identity in map(without_manufacturer, LOGIC_ANALYZERS)
+        self.is_black_magic = self.identity[:2] == BLACK_MAGIC[:2] and BLACK_MAGIC_PRODUCT in product
+        self.is_known = (self.is_bootloader or self.is_logic_analyzer or self.is_black_magic or
+                         self.identity in map(without_manufacturer, SERIAL_PORTS))
+        # Windows doesn't tell which USB 2.0 and USB 3 ports belong together. But only one board may be connected.
+        self.ports = {'any'}
+
+    def send(self, endpoint, data):
+        if self.has_wch_driver:
+            send_with_wch_driver(str(self.path), endpoint, data)
+        elif self.usb_device() is None:
+            raise FlashError('The logic analyzer firmware cannot be accessed. It needs the WinUSB driver, which Zadig '
+                             'installs. Or hold the KEY button while plugging the board in.')
+        else:
+            super().send(endpoint, data)
+
+    def usb_device(self):
+        def has_product(device):
+            try:
+                return device.product == self.identity[2]
+            except (usb.core.USBError, NotImplementedError, ValueError):
+                return False
+
+        return usb.core.find(idVendor=self.identity[0], idProduct=self.identity[1], custom_match=has_product,
+                             backend=libusb())
+
+    def tty(self):
+        from serial.tools import list_ports
+        found = []
+        for port in list_ports.comports():
+            if (port.vid, port.pid) == self.identity[:2] and port.serial_number == self.serial_number:
+                interface = re.search(r':x\.(\d+)$', port.location or '')
+                found.append((int(interface[1]) if interface else 0, port.device))
+        for number, name in sorted(found):
+            if not self.is_black_magic or number == BLACK_MAGIC_UART_INTERFACE:
+                return name
+        raise FlashError(f'The board at {self.path} has no serial port')
+
+
+def send_with_wch_driver(instance_id, endpoint, data):
+    """Send something through the driver of the chip vendor, which libusb has no support for."""
+    interface_class = (ctypes.c_ubyte * 16).from_buffer_copy(bytes.fromhex('df6b7f5ee51c784dbbcfd20c44329f7d'))
+    path = ctypes.create_unicode_buffer(1024)
+    ctypes.WinDLL('cfgmgr32').CM_Get_Device_Interface_ListW(interface_class, instance_id, path, len(path), 0)
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.CreateFileW.restype = ctypes.c_void_p
+    read_and_write, open_existing, control_code, write_pipe = 0xc0000000, 3, 0x223cdc, 0x20000
+    device = kernel.CreateFileW(path, read_and_write, 0, None, open_existing, 0, None)
+    if device in (None, ctypes.c_void_p(-1).value):
+        raise FlashError('Cannot access the board, is another program using it? '
+                         f'{ctypes.WinError(ctypes.get_last_error())}')
+    try:
+        request = struct.pack('<II', write_pipe | (endpoint - 1), len(data)) + data
+        reply = ctypes.create_string_buffer(len(request))
+        if not kernel.DeviceIoControl(ctypes.c_void_p(device), control_code, request, len(request), reply, len(reply),
+                                      ctypes.byref(ctypes.c_ulong()), None):
+            raise FlashError(f'Cannot send to the board: {ctypes.WinError(ctypes.get_last_error())}')
+    finally:
+        kernel.CloseHandle(ctypes.c_void_p(device))
+
+
+def windows_usb_devices():
+    """Get the instance ID, the product name, and the name of the driver of each connected USB device."""
+    class PropertyKey(ctypes.Structure):
+        _fields_ = [('category', ctypes.c_ubyte * 16), ('number', ctypes.c_ulong)]
+
+    # DEVPKEY_Device_BusReportedDeviceDesc, {540b947e-8b40-45bc-a8a2-6a0b894cbda2} 4
+    product_key = PropertyKey((ctypes.c_ubyte * 16).from_buffer_copy(
+        bytes.fromhex('7e940b54408bbc45a8a26a0b894cbda2')), 4)
+    # DEVPKEY_Device_Service, {a45c254e-df1c-4efd-8020-67d146a850e0} 6
+    service_key = PropertyKey((ctypes.c_ubyte * 16).from_buffer_copy(
+        bytes.fromhex('4e255ca41cdffd4e802067d146a850e0')), 6)
+    filter_enumerator_and_present = 0x1 | 0x100
+    manager = ctypes.WinDLL('cfgmgr32')
+    size = ctypes.c_ulong()
+    manager.CM_Get_Device_ID_List_SizeW(ctypes.byref(size), 'USB', filter_enumerator_and_present)
+    names = ctypes.create_unicode_buffer(size.value + 1)
+    if manager.CM_Get_Device_ID_ListW('USB', names, size, filter_enumerator_and_present) != 0:
+        # A device came or went in between, the next try gets it
+        return []
+
+    def text_property(node, key):
+        text = ctypes.create_unicode_buffer(256)
+        size = ctypes.c_ulong(ctypes.sizeof(text))
+        result = manager.CM_Get_DevNode_PropertyW(node, ctypes.byref(key), ctypes.byref(ctypes.c_ulong()), text,
+                                                  ctypes.byref(size), 0)
+        return text.value if result == 0 else ''
+
+    devices = []
+    for instance_id in filter(None, names[:].split('\0')):
+        node = ctypes.c_ulong()
+        if manager.CM_Locate_DevNodeW(ctypes.byref(node), instance_id, 0) == 0:
+            devices.append((instance_id, text_property(node, product_key), text_property(node, service_key)))
+    return devices
+
+
 def find_boards():
+    if sys.platform == 'win32':
+        return [board for board in (WindowsBoard(*device) for device in windows_usb_devices()) if board.is_known]
     boards = []
     for path in sorted(USB_DEVICES.iterdir()):
         try:
@@ -164,12 +304,7 @@ def request_bootloader(board):
     """Get whatever is running on the board to restart to the bootloader."""
     if board.is_logic_analyzer:
         print('Asking the logic analyzer firmware to start the bootloader')
-        device = board.usb_device()
-        if device is None:
-            raise FlashError(f'The board at USB {board.path.name} is gone')
-        usb.util.claim_interface(device, 0)
-        device.write(0x01, b'\xae\x00', 1000)
-        usb.util.dispose_resources(device)
+        board.send(0x01, b'\xae\x00')
         return
 
     tty = board.tty()
@@ -179,7 +314,7 @@ def request_bootloader(board):
         serial.Serial(str(tty), MAGIC_BAUD).close()
     except serial.SerialException as error:
         # It is fine for the board to be gone before this is through, but not to have no access to it
-        if error.errno in (errno.EACCES, errno.EBUSY):
+        if error.errno in (errno.EACCES, errno.EBUSY) or (sys.platform == 'win32' and 'could not open' in str(error)):
             raise FlashError(f'Cannot access {tty}: {error}')
 
 
@@ -193,7 +328,8 @@ class Bootloader:
 
     def __init__(self, device):
         self.device = device
-        if device.is_kernel_driver_active(0):
+        # Windows allows access to a HID device while its own driver is active
+        if sys.platform != 'win32' and device.is_kernel_driver_active(0):
             device.detach_kernel_driver(0)
         usb.util.claim_interface(device, 0)
         # Get rid of any stale replies

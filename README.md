@@ -40,24 +40,65 @@ for a target running from less than that, change it *before* connecting the targ
 
 ## Prerequisites
 
-Linux. Building needs:
+Linux or Windows. Building needs:
 
 - Git, to fetch this repository and Black Magic Debug
 - Meson 0.63 or newer, and Ninja
 - The [xPack GNU RISC-V Embedded GCC](https://github.com/xpack-dev-tools/riscv-none-elf-gcc-xpack/releases), tested with
-  15.2.0. Unpack it in any folder, and add its `bin` folder to your `PATH`:
+  15.2.0
 
-  ```sh
-  export PATH="$PATH:/path/to/xpack-riscv-none-elf-gcc-15.2.0-1/bin"
-  ```
+Writing the firmware to the board needs Python 3 with pyusb and pyserial, and on Windows also with libusb-package.
 
-Writing the firmware to the board needs Python 3 with pyusb and pyserial.
+### Linux
 
 On Debian-based distributions, this installs everything but the compiler:
 
 ```sh
 sudo apt install git meson ninja-build python3-usb python3-serial
 ```
+
+Unpack the compiler in any folder, and add its `bin` folder to your `PATH`:
+
+```sh
+export PATH="$PATH:/path/to/xpack-riscv-none-elf-gcc-15.2.0-1/bin"
+```
+
+### Windows
+
+This installs everything but the compiler and the Python packages, for example:
+
+```bat
+winget install Git.Git
+winget install mesonbuild.meson
+winget install Ninja-build.Ninja
+winget install Python.Python.3.14
+```
+
+Then open a new terminal, and install the Python packages:
+
+```bat
+python -m pip install pyusb pyserial libusb-package
+```
+
+Unpack the compiler in any folder, and add its `bin` folder to your `PATH`. For the current terminal only, in
+PowerShell:
+
+```powershell
+$env:PATH += ";C:\path\to\xpack-riscv-none-elf-gcc-15.2.0-1\bin"
+```
+
+In the Command Prompt:
+
+```bat
+set "PATH=%PATH%;C:\path\to\xpack-riscv-none-elf-gcc-15.2.0-1\bin"
+```
+
+### Windows drivers
+
+The bootloader, Black Magic Debug, and WeAct's USB to UART application work with the drivers that come with Windows 10
+and newer. If the board is running logic analyzer firmware, the flash script works with either the chip vendor's driver
+("USB CH372/CH375" in the Device Manager) or WinUSB, which [Zadig](https://zadig.akeo.ie/) can install. With neither of
+them, start the bootloader by hand, see [Recovery](#recovery).
 
 ### Linux permissions
 
@@ -78,6 +119,8 @@ Then run `sudo udevadm control --reload`, and plug the board in again.
 
 ## How to compile
 
+The commands are the same on Linux and Windows:
+
 ```sh
 git clone --recurse-submodules https://github.com/megabyte1024/weact-la2-blackmagic.git
 cd weact-la2-blackmagic
@@ -96,8 +139,10 @@ of them: `build/blackmagic_weact_la2_slot0.bin`, `..._slot1.bin`, and `..._slot2
 Connect the board, and no other one of the same kind. This writes Black Magic Debug to slot 1, and starts it:
 
 ```sh
-la2/board/la2_flash.py
+python3 la2/board/la2_flash.py
 ```
+
+On Windows, write `python` instead of `python3`, here and below.
 
 It builds the image first if that isn't up to date. Use `--slot` for another slot. **This replaces the application in
 that slot:**
@@ -119,7 +164,7 @@ To write an existing image instead of building one, give its file name. WeAct's 
 [their repository](https://github.com/WeActStudio/WeActStudio.LogicAnalyzerV2). For the logic analyzer in slot 0:
 
 ```sh
-la2/board/la2_flash.py --slot 0 SLOT0_CH32H417_Logic_Analyzer_APP_v0.2.bin
+python3 la2/board/la2_flash.py --slot 0 SLOT0_CH32H417_Logic_Analyzer_APP_v0.2.bin
 ```
 
 If the file name has the number of another slot than the chosen one in it, the script refuses to write the image.
