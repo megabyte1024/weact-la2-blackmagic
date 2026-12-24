@@ -155,14 +155,14 @@ return to the bootloader when no host has configured it after 12 seconds.
 ## Working with the submodule
 
 `blackmagic` is a [fork](https://github.com/megabyte1024/blackmagic) of Black Magic Debug. Its branch `main` has the
-upstream sources, plus fixes for bugs that affect all probes. These are not upstream yet:
+upstream sources, plus changes that are useful for all probes. These are not upstream yet:
 
 - Writing the special registers of a Cortex-M, such as `psp` or `primask`, changed FPU registers instead.
 - Writing the FPU registers `d0` to `d15` was refused.
 - A Cortex-M could not be resumed properly after a hard fault, and stepping on from one made GDB hang.
 - Faults were not recognized on a Cortex-M0 or M0+.
-- An Infineon XMC1000 needed a power cycle after a reset.
 - The semihosting call `SYS_HEAPINFO` wrote its result to the wrong address.
+- Support for the Infineon XMC1000 series, including its Flash. It used to need a power cycle after a reset.
 
 Don't put anything else in there. Everything for this board is in `la2`, and `meson.build` puts the two together. Some
 things in there are only needed to do without changes for this board in the submodule:
