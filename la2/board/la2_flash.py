@@ -6,20 +6,23 @@
 # https://github.com/WeActStudio/CH32H417_LogicAnalyzer_Upgrade), which is also GPL-3.0-or-later:
 # Copyright (C) 2026 WeAct Studio
 """
-Write an image to an application slot of a WeAct Studio Logic Analyzer V2, using the bootloader it ships with.
+Build Black Magic Debug for an application slot of a WeAct Studio Logic Analyzer V2, and write it there using the
+bootloader the board ships with. When given an image, write that one instead of building anything.
 
-This goes to slot 2 unless --slot says otherwise. Slot 0 holds WeAct's logic analyzer, and slot 1 its USB to UART and
-CMSIS-DAP application. Writing to one of these replaces what is in there. WeAct's images to restore them are in the
-Firmware folder of https://github.com/WeActStudio/WeActStudio.LogicAnalyzerV2.
+This goes to slot 1 unless --slot says otherwise. As shipped, slot 0 holds WeAct's logic analyzer, and slot 1 its USB to
+UART and CMSIS-DAP application. Writing to a slot replaces what is in there. WeAct's images to restore these two are in
+the Firmware folder of https://github.com/WeActStudio/WeActStudio.LogicAnalyzerV2.
 
 An image only runs from the slot it was linked for. The other two slots and the bootloader are left alone, and the
 bootloader starts the slot which was written last. Needs Linux and pyusb, as well as pyserial if the board is running
-something which shows up as a serial port. Only one board may be connected.
+something which shows up as a serial port. Building needs ninja and the RISC-V GCC in the PATH, and meson too if the
+build directory isn't set up yet. Only one board may be connected.
 """
 
 import argparse
 import errno
 import re
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -49,7 +52,7 @@ MAGIC_BAUD = 2048
 USB_DEVICES = Path('/sys/bus/usb/devices')
 
 SLOT_ADDRESSES = (0x08006000, 0x08052000, 0x0809e000)
-DEFAULT_SLOT = 2
+DEFAULT_SLOT = 1
 SLOT_SIZE = 0x4c000
 PAGE_SIZE = 8192
 
@@ -60,9 +63,31 @@ CMD_END = 0x83
 PROGRAM_CHUNK = 62
 VERIFY_CHUNK = 56
 
+SOURCE_DIR = Path(__file__).resolve().parents[2]
+CROSS_FILE = SOURCE_DIR / 'cross-file' / 'weact-la2.ini'
+
 
 class FlashError(Exception):
     pass
+
+
+def run(*command):
+    print('+', *command, flush=True)
+    try:
+        subprocess.run(command, check=True)
+    except FileNotFoundError:
+        raise FlashError(f'{command[0]} is needed for building, but is not in the PATH')
+    except subprocess.CalledProcessError as error:
+        raise FlashError(f'{command[0]} failed with exit code {error.returncode}, nothing was written to the board')
+
+
+def build_image(build_dir, slot):
+    """Build Black Magic Debug for the given slot, and return the path of the image."""
+    if not (build_dir / 'build.ninja').exists():
+        run('meson', 'setup', str(build_dir), str(SOURCE_DIR), '--cross-file', str(CROSS_FILE))
+    name = f'blackmagic_weact_la2_slot{slot}.bin'
+    run('ninja', '-C', str(build_dir), name)
+    return build_dir / name
 
 
 def check_slot_in_name(path, slot):
@@ -232,22 +257,28 @@ def wait_for_bootloader(ports, timeout):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('image', nargs='?', type=Path, help='the image, such as blackmagic_weact_la2_slot2.bin')
+    parser.add_argument('image', nargs='?', type=Path, help='write this image, instead of building Black Magic Debug')
     parser.add_argument('--slot', type=int, choices=range(len(SLOT_ADDRESSES)), default=DEFAULT_SLOT,
-                        help='the application slot to write the image to, which has to be the one it was linked for '
+                        help='the application slot to build for and write to, a given image has to be linked for it '
                              '(default: %(default)s)')
+    parser.add_argument('--build-dir', type=Path, default=SOURCE_DIR / 'build',
+                        help='where to build, gets set up if needed (default: %(default)s)')
     parser.add_argument('--bootloader', action='store_true', help='only start the bootloader')
     args = parser.parse_args()
-    if (args.image is None) != args.bootloader:
+    if args.image is not None and args.bootloader:
         parser.error('give either an image, or --bootloader')
 
     slot_address = SLOT_ADDRESSES[args.slot]
 
     try:
         image = b''
-        if args.image is not None:
-            check_slot_in_name(args.image, args.slot)
-            image = args.image.read_bytes()
+        if not args.bootloader:
+            if args.image is None:
+                path = build_image(args.build_dir, args.slot)
+            else:
+                path = args.image
+                check_slot_in_name(path, args.slot)
+            image = path.read_bytes()
             # The bootloader writes whole pages only
             image = image.ljust((len(image) + PAGE_SIZE - 1) // PAGE_SIZE * PAGE_SIZE, b'\xff')
             if not image or len(image) > SLOT_SIZE:

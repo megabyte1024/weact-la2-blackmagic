@@ -15,11 +15,14 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-/* Linker script for the V3F boot stub, which occupies the first 8KiB of the application slot */
+/*
+ * Linker script for the V3F boot stub, which occupies the first 8KiB of the application slot. meson.build defines
+ * la2_slot as the number of the slot to link for.
+ */
 
 MEMORY
 {
-	flash (rx) : ORIGIN = 0x0009e000, LENGTH = 8K
+	flash (rx) : ORIGIN = 0x00006000 + la2_slot * 304K, LENGTH = 8K
 	ram (rwx) : ORIGIN = 0x20140000, LENGTH = 32K
 }
 

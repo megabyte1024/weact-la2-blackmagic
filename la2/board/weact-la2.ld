@@ -18,13 +18,14 @@
 /*
  * Linker script for Black Magic Debug on the V5F core of the WeAct Studio Logic Analyzer V2.
  *
- * This lives in the third of the board's application slots, which spans 0x0009e000 to 0x000ea000. The first 8KiB
- * of that are taken by the V3F's boot stub. NB: The Flash is at 0x08000000 for programming, but runs from 0.
+ * This lives in one of the board's three application slots of 304KiB each, starting from 0x00006000. meson.build
+ * defines la2_slot as the number of the one to link for. The first 8KiB of the slot are taken by the V3F's boot stub.
+ * NB: The Flash is at 0x08000000 for programming, but runs from 0.
  */
 
 MEMORY
 {
-	flash (rx) : ORIGIN = 0x000a0000, LENGTH = 296K
+	flash (rx) : ORIGIN = 0x00006000 + la2_slot * 304K + 8K, LENGTH = 296K
 	itcm (rwx) : ORIGIN = 0x200a0000, LENGTH = 128K
 	dtcm (rw) : ORIGIN = 0x200c0000, LENGTH = 256K
 }

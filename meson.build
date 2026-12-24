@@ -94,42 +94,33 @@ bmd_includes = include_directories('blackmagic/src', 'blackmagic/src/include', '
 # Leaving out floating point keeps the interrupt handlers from having to save and restore all its registers
 arch_args = ['-march=rv32imac_zicsr_zifencei', '-mabi=ilp32']
 
+# The board has three application slots after each other, and an image only runs from the one it was linked for. So
+# there is an image for each of them. The Flash is at 0x08000000 for programming, but runs from 0.
+slots = [0, 1, 2]
+slots_start = 0x6000
+slot_size = 0x4c000
+
 # Boot stub for the V3F core. This is what the board's bootloader starts. It has a fixed size, with the firmware for the
 # V5F core following right after.
-v3f_size = '0x2000'
-v5f_entry = '0x000a0000'
+v3f_size = 0x2000
 v3f_ld = files('la2/board/v3f/v3f.ld')
 v3f_args = arch_args + ['-ffreestanding', '-nostartfiles', '-nostdlib']
 
-v3f_elf = executable(
-	'blackmagic_weact_la2_v3f',
-	'la2/board/v3f/main.c',
-	'la2/board/v3f/start.S',
-	name_suffix: 'elf',
-	c_args: v3f_args + [f'-DLA2_V5F_ENTRY=@v5f_entry@U'] + get_option('weact_la2_v3f_args'),
-	link_args: v3f_args + [
-		'-Wl,--no-warn-rwx-segments',
-		'-T@0@'.format(meson.project_source_root() / 'la2/board/v3f/v3f.ld'),
-	],
-	link_depends: v3f_ld,
-	include_directories: la2_includes,
-	pie: false,
-)
-
+firmware_ld = files('la2/board/weact-la2.ld')
 firmware_link_args = arch_args + [
 	'-lc',
 	'-nostartfiles',
 	'--specs=nano.specs',
 	'--specs=nosys.specs',
 	'-Wl,-gc-sections',
-	'-T@0@'.format(meson.project_source_root() / 'la2/board/weact-la2.ld'),
 ]
 if get_option('print_memory_usage')
 	firmware_link_args += '-Wl,--print-memory-usage'
 endif
 
-firmware_elf = executable(
-	'blackmagic_weact_la2_firmware',
+# Only the linking depends on the slot, so this is here to compile everything just once. The library itself isn't used.
+firmware_objects = static_library(
+	'blackmagic_weact_la2_objects',
 	bmd_sources,
 	version,
 	'la2/board/platform.c',
@@ -141,7 +132,6 @@ firmware_elf = executable(
 	'la2/ch32h4/timing_ch32h4.c',
 	'la2/ch32h4/usbd.c',
 	'la2/ch32h4/usbhs.c',
-	name_suffix: 'elf',
 	c_args: arch_args + bmd_args + [
 		'-ffunction-sections',
 		'-fdata-sections',
@@ -150,18 +140,55 @@ firmware_elf = executable(
 		# this one, which has High Speed USB too, is what we need. Look for new uses of it when updating the submodule.
 		'-DSTM32F7',
 	],
-	link_args: firmware_link_args,
-	link_depends: files('la2/board/weact-la2.ld'),
 	include_directories: [la2_includes, bmd_includes],
 	dependencies: bmd_targets,
-)
+	pic: false,
+	build_by_default: false,
+).extract_all_objects(recursive: true)
 
-# The image for the application slot, with the binaries for both cores
-slot_image = custom_target(
-	output: 'blackmagic_weact_la2_slot2.bin',
-	input: [v3f_elf, firmware_elf],
-	command: [find_program('la2/board/make_image.py'), objcopy, '@INPUT0@', v3f_size, '@INPUT1@', '@OUTPUT@'],
-	build_by_default: true,
-)
+foreach slot : slots
+	v5f_entry = slots_start + slot * slot_size + v3f_size
+	# For the linker scripts, which need this ahead of the -T option
+	slot_link_args = [f'-Wl,--defsym=la2_slot=@slot@']
 
+	v3f_elf = executable(
+		f'blackmagic_weact_la2_v3f_slot@slot@',
+		'la2/board/v3f/main.c',
+		'la2/board/v3f/start.S',
+		name_suffix: 'elf',
+		c_args: v3f_args + [
+			f'-DLA2_SLOT_THIS=@slot@U',
+			f'-DLA2_V5F_ENTRY=@v5f_entry@U',
+		] + get_option('weact_la2_v3f_args'),
+		link_args: v3f_args + ['-Wl,--no-warn-rwx-segments'] + slot_link_args + [
+			'-T@0@'.format(meson.project_source_root() / 'la2/board/v3f/v3f.ld'),
+		],
+		link_depends: v3f_ld,
+		include_directories: la2_includes,
+		pie: false,
+	)
+
+	firmware_elf = executable(
+		f'blackmagic_weact_la2_firmware_slot@slot@',
+		objects: firmware_objects,
+		name_suffix: 'elf',
+		link_args: firmware_link_args + slot_link_args + [
+			'-T@0@'.format(meson.project_source_root() / 'la2/board/weact-la2.ld'),
+		],
+		link_depends: firmware_ld,
+		pie: false,
+	)
+
+	# The image for the application slot, with the binaries for both cores
+	custom_target(
+		output: f'blackmagic_weact_la2_slot@slot@.bin',
+		input: [v3f_elf, firmware_elf],
+		command: [
+			find_program('la2/board/make_image.py'), objcopy, '@INPUT0@', v3f_size.to_string(), '@INPUT1@', '@OUTPUT@',
+		],
+		build_by_default: true,
+	)
+endforeach
+
+# This is for the last slot, the others are about the same size
 run_target('size', command: [size, '-B', firmware_elf])

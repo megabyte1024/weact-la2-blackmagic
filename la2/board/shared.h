@@ -32,7 +32,6 @@
 /* Make a different application slot the active one, and start it */
 #define LA2_BOOT_SLOT(n)   (0x736c7400U | (n))
 #define LA2_SLOT_COUNT     3U
-#define LA2_SLOT_THIS      2U
 
 typedef struct la2_shared {
 	/* Written by the V5F: incremented every millisecond once the firmware is up, and a set of LA2_STATUS_* */

@@ -1,9 +1,7 @@
 # Black Magic Debug for the WeAct Studio Logic Analyzer V2
 
 This runs [Black Magic Debug](https://codeberg.org/blackmagic-debug/blackmagic) as an application on the WeAct Studio
-Logic Analyzer V2, a CH32H417 based board. It goes into the last of the board's three application slots, so the logic
-analyzer (slot 0) and the USB to UART and CMSIS-DAP application (slot 1) stay available. The vendor's bootloader is
-neither replaced nor modified.
+Logic Analyzer V2, a CH32H417 based board.
 
 ## Connections
 
@@ -18,7 +16,7 @@ neither replaced nor modified.
 | D8    | SWDIO/TMS | both      | Has a pull-up when not driven                       |
 | GND   | GND       |           | Always connect this                                 |
 
-The pins used for SWD and the UART are the same as with the vendor's application in slot 1.
+The pins used for SWD and the UART are the same as with the vendor's USB to UART and CMSIS-DAP application.
 
 **Mind the IO voltage.** The board can't measure the voltage of the target. The IOs are at 3.3V after every start, so
 for a target running from less than that, change it *before* connecting the target. Use either the KEY button or
@@ -53,27 +51,40 @@ This needs meson, ninja, and a bare metal RISC-V GCC with newlib, such as the
 
 ```sh
 meson setup build --cross-file cross-file/weact-la2.ini
-ninja -C build blackmagic_weact_la2_slot2.bin
+ninja -C build
 ```
+
+The board has three application slots, and an image only runs from the one it was linked for. So this makes one for each
+of them: `build/blackmagic_weact_la2_slot0.bin`, `..._slot1.bin`, and `..._slot2.bin`.
 
 ## Flashing
 
+This builds Black Magic Debug, and writes it to slot 1:
+
 ```sh
-la2/board/la2_flash.py build/blackmagic_weact_la2_slot2.bin
+la2/board/la2_flash.py
 ```
 
-This needs Python with pyusb and pyserial, and write access to the bootloader's USB device (`1a86:fe17`). It writes to
-slot 2 by default, and starts the bootloader by itself from any of the applications: Black Magic Debug does that when
-its UART port gets set to 2048 baud, which is the same as what the vendor's applications do, or on a DFU detach request.
-WeAct's upgrade tool can write the image too, to address `0x0809e000`.
+Use `--slot` for another one. **This replaces the application in that slot:**
+
+| Slot        | Address      | What the board ships with there                |
+| ----------- | ------------ | ---------------------------------------------- |
+| 0           | `0x08006000` | WeAct's logic analyzer                         |
+| 1 (default) | `0x08052000` | WeAct's USB to UART and CMSIS-DAP application  |
+| 2           | `0x0809e000` | WeAct's example for writing own applications   |
+
+The script sets up the build directory if there is none yet, which is `build` unless `--build-dir` says otherwise. It
+needs Python with pyusb and pyserial, and write access to the bootloader's USB device (`1a86:fe17`). It starts the
+bootloader by itself from any of the applications: Black Magic Debug does that when its UART port gets set to 2048 baud,
+which is the same as what the vendor's applications do, or on a DFU detach request. The board then starts the slot which
+was written last. WeAct's upgrade tool can write the images too, to the address of their slot.
 
 Connect only one of these boards while doing this. Other devices with the same USB IDs don't matter, the script tells
 them apart by their names.
 
-To write an image for another slot, use `--slot 0` or `--slot 1`. This replaces the vendor's logic analyzer (slot 0) or
-USB to UART and CMSIS-DAP application (slot 1). An image only runs from the slot it was linked for, which for Black
-Magic Debug is slot 2, so an image with another slot in its file name is refused. WeAct's images are in the `Firmware`
-folder of [their repository](https://github.com/WeActStudio/WeActStudio.LogicAnalyzerV2), to restore a slot with:
+To write an existing image instead of building one, give its file name. If that has the number of another slot than the
+chosen one in it, the script refuses to write it. WeAct's images are in the `Firmware` folder of
+[their repository](https://github.com/WeActStudio/WeActStudio.LogicAnalyzerV2), to restore a slot with:
 
 ```sh
 la2/board/la2_flash.py --slot 0 SLOT0_CH32H417_Logic_Analyzer_APP_v0.2.bin

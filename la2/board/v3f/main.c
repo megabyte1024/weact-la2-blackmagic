@@ -63,6 +63,10 @@
 #ifndef LA2_V5F_ENTRY
 #error "LA2_V5F_ENTRY must be defined"
 #endif
+/* The application slot this is built for */
+#ifndef LA2_SLOT_THIS
+#error "LA2_SLOT_THIS must be defined"
+#endif
 
 typedef struct io_level {
 	/* In units of 0.1V */
