@@ -83,6 +83,10 @@ def run(*command):
 
 def build_image(build_dir, slot):
     """Build Black Magic Debug for the given slot, and return the path of the image."""
+    # Other projects for this board have a copy of this script to write their own images
+    if not CROSS_FILE.exists():
+        raise FlashError('This is not in the source tree of Black Magic Debug for this board, so there is nothing to '
+                         'build. Give the image to write.')
     if not (build_dir / 'build.ninja').exists():
         run('meson', 'setup', str(build_dir), str(SOURCE_DIR), '--cross-file', str(CROSS_FILE))
     name = f'blackmagic_weact_la2_slot{slot}.bin'
