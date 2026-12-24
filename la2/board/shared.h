@@ -32,6 +32,9 @@
 /* Make a different application slot the active one, and start it */
 #define LA2_BOOT_SLOT(n)   (0x736c7400U | (n))
 #define LA2_SLOT_COUNT     3U
+/* Where the slots are in the Flash, at the addresses it runs from */
+#define LA2_SLOTS_START    0x00006000U
+#define LA2_SLOT_SIZE      0x0004c000U
 
 typedef struct la2_shared {
 	/* Written by the V5F: incremented every millisecond once the firmware is up, and a set of LA2_STATUS_* */

@@ -114,6 +114,27 @@ static void __attribute__((noreturn)) reset_to(const uint32_t request)
 	scb_reset_system();
 }
 
+/* No application starts with the same word over and over, but erased Flash does, whatever that reads as */
+static bool slot_is_empty(const uint32_t slot)
+{
+	const volatile uint32_t *const words = (const volatile uint32_t *)(LA2_SLOTS_START + slot * LA2_SLOT_SIZE);
+	for (size_t i = 1U; i < 16U; ++i) {
+		if (words[i] != words[0])
+			return false;
+	}
+	return true;
+}
+
+/* Start the application in the next slot that has one. Returns only if there is no other than this one. */
+static void next_application(void)
+{
+	for (uint32_t i = 1U; i < LA2_SLOT_COUNT; ++i) {
+		const uint32_t slot = (LA2_SLOT_THIS + i) % LA2_SLOT_COUNT;
+		if (!slot_is_empty(slot))
+			reset_to(LA2_BOOT_SLOT(slot));
+	}
+}
+
 static void power_init(void)
 {
 	RCC_HB2PCENR |= RCC_HB2_AFIO | RCC_HB2_GPIO_ALL;
@@ -288,8 +309,8 @@ int main(void)
 				++key_time;
 		} else {
 			if (key_time >= KEY_HOLD_MS)
-				reset_to(LA2_BOOT_SLOT((LA2_SLOT_THIS + 1U) % LA2_SLOT_COUNT));
-			if (key_time >= KEY_DEBOUNCE_MS) {
+				next_application();
+			else if (key_time >= KEY_DEBOUNCE_MS) {
 				level = (level + 1U) % IO_LEVEL_COUNT;
 				io_voltage_set(io_levels[level].voltage);
 			}

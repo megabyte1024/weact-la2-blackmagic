@@ -26,6 +26,7 @@ for a target running from less than that, change it *before* connecting the targ
 
 - Pressing KEY briefly steps through the IO voltages: 3.3V, 2.5V, 1.8V, 1.2V.
 - Holding KEY for 2 seconds, until the LED turns white, and then releasing it changes to the next application.
+  Empty slots are skipped.
 
 | LED                     | Meaning                                                       |
 | ----------------------- | ------------------------------------------------------------- |
