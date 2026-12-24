@@ -154,8 +154,18 @@ return to the bootloader when no host has configured it after 12 seconds.
 
 ## Working with the submodule
 
-`blackmagic` has the upstream sources without any changes, and should stay that way. Everything for this board is in
-`la2`, and `meson.build` puts the two together. Some things in there are only needed to do without changes upstream:
+`blackmagic` is a [fork](https://github.com/megabyte1024/blackmagic) of Black Magic Debug. Its branch `main` has the
+upstream sources, plus fixes for bugs that affect all probes. These are not upstream yet:
+
+- Writing the special registers of a Cortex-M, such as `psp` or `primask`, changed FPU registers instead.
+- Writing the FPU registers `d0` to `d15` was refused.
+- A Cortex-M could not be resumed properly after a hard fault, and stepping on from one made GDB hang.
+- Faults were not recognized on a Cortex-M0 or M0+.
+- An Infineon XMC1000 needed a power cycle after a reset.
+- The semihosting call `SYS_HEAPINFO` wrote its result to the wrong address.
+
+Don't put anything else in there. Everything for this board is in `la2`, and `meson.build` puts the two together. Some
+things in there are only needed to do without changes for this board in the submodule:
 
 - The shared code is told that this is an `STM32F7`. What it does for that one fits this board too.
 - `la2/ch32h4/crc32_generic.c` keeps it from using the STM32's CRC peripheral.
@@ -166,12 +176,14 @@ return to the bootloader when no host has configured it after 12 seconds.
 To update Black Magic Debug:
 
 ```sh
-git -C blackmagic fetch --tags
-git -C blackmagic checkout <commit>
+git -C blackmagic fetch --tags https://codeberg.org/blackmagic-debug/blackmagic.git main
+git -C blackmagic switch main
+git -C blackmagic merge <commit>
 ```
 
 Then check whether `meson.build` still lists the right source files, and whether there are new uses of `STM32F7` in the
-shared code. Build it, test it on the board, and commit the new state of the submodule.
+shared code. Build it and test it on the board. Push the submodule to the fork before committing its new state here, or
+else nobody can clone this repository with it.
 
 ## License
 
