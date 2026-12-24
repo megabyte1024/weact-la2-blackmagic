@@ -1,0 +1,88 @@
+# Options read by Black Magic Debug's own build files, or with the same meaning as in there
+option(
+	'targets',
+	type: 'array',
+	choices: [
+		'cortexar',
+		'cortexm',
+		'riscv32',
+		'riscv64',
+		'apollo3',
+		'at32f4',
+		'ch32',
+		'ch32v',
+		'ch579',
+		'efm',
+		'gd32',
+		'hc32',
+		'hpmicro',
+		'lattice',
+		'lpc',
+		'mm32',
+		'nrf',
+		'nxp',
+		'puya',
+		'renesas',
+		'rp',
+		'sam',
+		'stm',
+		'ti',
+		'xilinx'
+	],
+	description: 'Enabled debug targets'
+)
+option(
+	'print_memory_usage',
+	type: 'boolean',
+	value: true,
+	description: 'Print firmware static memory usage at the end of the build'
+)
+option(
+	'debug_output',
+	type: 'boolean',
+	value: false,
+	description: 'Enable debug output (for debugging the BMD stack, not debug targets)'
+)
+option(
+	'rtt_support',
+	type: 'boolean',
+	value: true,
+	description: 'Enable RTT (Real Time Transfer) support'
+)
+option(
+	'rtt_ident',
+	type: 'string',
+	description: 'RTT (Real Time Transfer) identifier string'
+)
+option(
+	'no_own_ll',
+	type: 'boolean',
+	value: false,
+	description: 'Use generic interface routines (for when low level routines are not available)'
+)
+option(
+	'advertise_noackmode',
+	type: 'boolean',
+	value: true,
+	description: 'Let GDB know that the probe supports and prefers `QStartNoAckMode`'
+)
+option(
+	'enable_riscv_accel',
+	type: 'boolean',
+	value: false,
+	description: 'Enable firmware-side protocol acceleration of RISC-V Debug'
+)
+option(
+	'ecp5_decode_registers',
+	type: 'boolean',
+	value: true,
+	description: 'Enable decoding of Lattice ECP5 registers where applicable, rather than printing them raw'
+)
+
+# Options of this project
+option(
+	'weact_la2_v3f_args',
+	type: 'array',
+	value: [],
+	description: 'Additional compiler arguments for the boot stub'
+)
